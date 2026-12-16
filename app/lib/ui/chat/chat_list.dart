@@ -1601,7 +1601,10 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
         },
       ),
       PendingRow(:final prompt) => _pendingBubble(prompt),
-      AssistantRow(:final item, :final showActions, :final footnote) => _reply(item, showActions, footnote),
+      AssistantRow(:final item, :final showActions, :final footnote) => _InlineEditorReveal(
+        onShow: _revealInlineEditor,
+        child: _reply(item, showActions, footnote),
+      ),
       TurnFootnoteRow(:final trace) => Bleed(
         horizontal: 8,
         child: Align(alignment: Alignment.centerLeft, child: _footnote(trace)),
@@ -1865,7 +1868,7 @@ final _versionAnchorsProvider = Provider.autoDispose.family<_VersionAnchors, Str
   return _VersionAnchors.from(ref.read(chatProvider(sessionId)));
 });
 
-/// Intercept only the focused question editor's original reveal request,
+/// Intercept only the focused inline editor's original reveal request,
 /// before the centered scroll view can misclassify it as already visible.
 class _InlineEditorReveal extends SingleChildRenderObjectWidget {
   const _InlineEditorReveal({required this.onShow, required super.child});
