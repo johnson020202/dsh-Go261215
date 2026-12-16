@@ -179,6 +179,7 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
 
   /// A suggestion goes into the composer, as on DSH's new chat.
   void _suggest(String prompt) {
+    if (_input.text.isNotEmpty) return;
     _input.value = TextEditingValue(
       text: prompt,
       selection: TextSelection.collapsed(offset: prompt.length),
@@ -827,6 +828,7 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
                     backendId: view.backendId,
                     label: label,
                     opening: view.opening,
+                    hasDraft: _input.text.isNotEmpty,
                     onSuggestion: _suggest,
                   ),
                 )

@@ -53,6 +53,7 @@ class AgentEmptyState extends ConsumerWidget {
     required this.backendId,
     required this.label,
     required this.opening,
+    required this.hasDraft,
     required this.onSuggestion,
   });
 
@@ -63,6 +64,8 @@ class AgentEmptyState extends ConsumerWidget {
 
   /// The agent is starting: the cards wait.
   final bool opening;
+
+  final bool hasDraft;
 
   /// A card's prompt.
   final ValueChanged<String> onSuggestion;
@@ -176,7 +179,9 @@ class AgentEmptyState extends ConsumerWidget {
           title: label,
           subtitle: opening ? l10n.agentWelcomeStarting : agentIntro(l10n, backendId) ?? '',
           options: options,
-          suggestions: ref.watch(settingsProvider.select((s) => s.chatSuggestions)) ? suggestions(l10n) : const [],
+          suggestions: !hasDraft && ref.watch(settingsProvider.select((s) => s.chatSuggestions))
+              ? suggestions(l10n)
+              : const [],
           tips: tips(l10n, backendId),
           onSuggestion: (suggestion) => onSuggestion(suggestion.prompt),
         ),

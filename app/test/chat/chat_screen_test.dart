@@ -11,6 +11,7 @@ import 'package:dsh_app/state/attachments.dart';
 import 'package:dsh_app/state/chat_state.dart';
 import 'package:dsh_app/state/composer_quote.dart';
 import 'package:dsh_app/state/connection_state.dart';
+import 'package:dsh_app/state/draft_store.dart';
 import 'package:dsh_app/state/hosts_state.dart';
 import 'package:dsh_app/state/models_state.dart';
 import 'package:dsh_app/state/sessions_state.dart';
@@ -499,6 +500,35 @@ void main() {
   });
 
   group('new chat', () {
+    testWidgets('suggestions protect a draft in new chat', (tester) async {
+      final harness = ChatHarness();
+      await pumpScreen(tester, harness);
+      final container = containerOf(tester);
+      final field = find.byType(TextField);
+      final empty = tester.widget<ChatEmptyState>(find.byType(ChatEmptyState));
+      final suggestion = empty.suggestions.first;
+      final card = find.text(suggestion.label);
+      expect(card.hitTestable(), findsOneWidget);
+
+      const draft = '草稿ABC🌊\n请保留';
+      await tester.enterText(field, draft);
+      final controller = tester.widget<TextField>(field).controller!;
+      final before = controller.value;
+      // A tap already dispatched before the next frame must not replace new input.
+      empty.onSuggestion(suggestion);
+      expect(controller.value, before);
+      await tester.pump(const Duration(milliseconds: 450));
+      expect(card, findsNothing);
+      expect(container.read(draftStoreProvider).drafts['new']?.text, draft);
+      expect(harness.sessions.creates, 0);
+      await tester.enterText(field, '');
+      await pumpFrames(tester, 8);
+      await tester.tap(card.hitTestable());
+      await tester.pump();
+      expect(controller.text, suggestion.prompt);
+      await tester.pumpWidget(const SizedBox());
+    });
+
     testWidgets('greets and fills the composer from a suggestion', (tester) async {
       await pumpScreen(tester, ChatHarness());
       expect(find.text('早上好'), findsOneWidget);
