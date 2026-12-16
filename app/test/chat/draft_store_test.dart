@@ -81,6 +81,33 @@ void main() {
     container.dispose();
   });
 
+  test('one invalid saved draft does not erase later conversations on flush', () async {
+    SharedPreferences.setMockInitialValues({
+      DraftStore.preferenceKey: jsonEncode({
+        'a': {'t': 'before', 'at': 1},
+        'badText': {'t': 1, 'at': 2},
+        'b': {'t': 'after text', 'at': 3},
+        'missingTime': {'t': 'incomplete'},
+        'c': {'t': 'after time', 'at': 4},
+        'outOfRange': {'t': 'invalid', 'at': 8640000000000001},
+        'd': {'t': 'after range', 'at': 5},
+      }),
+    });
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final store = container.read(draftStoreProvider.notifier);
+    store.save('e', 'just typed', const []);
+    await store.flush();
+
+    final prefs = await SharedPreferences.getInstance();
+    final saved = jsonDecode(prefs.getString(DraftStore.preferenceKey)!) as Map;
+    expect(saved.keys, unorderedEquals(['a', 'b', 'c', 'd', 'e']));
+    expect(saved['b'], {'t': 'after text', 'at': 3});
+    expect(saved['c'], {'t': 'after time', 'at': 4});
+    expect(saved['d'], {'t': 'after range', 'at': 5});
+    expect(saved['e']['t'], 'just typed');
+  });
+
   test('keeps at most 30 drafts', () async {
     final container = ProviderContainer();
     final store = container.read(draftStoreProvider.notifier);
