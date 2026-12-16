@@ -14,6 +14,7 @@ import '../../state/runtime_capabilities_state.dart';
 import '../../state/safe_mode_state.dart';
 import '../../state/settings_state.dart';
 import '../common/app_dialog.dart';
+import '../common/brief_notice.dart';
 import '../common/page_hero.dart';
 import '../onboarding/local_install.dart';
 import '../safe_mode/engine_failure_card.dart';
@@ -92,7 +93,6 @@ class EngineScreen extends ConsumerWidget {
     final status = state.status;
     final guest = ref.watch(androidSystemFeaturesProvider);
     final view = EngineStatusView.of(state);
-    final settings = ref.watch(settingsProvider);
     final colors = DshColors.of(context);
     final logHeight = (MediaQuery.sizeOf(context).height * 0.42).clamp(260.0, 520.0);
     final failureCard = EngineFailureCard.visibleFor(status);
@@ -154,11 +154,7 @@ class EngineScreen extends ConsumerWidget {
             SettingsSection(
               title: l10n.hubEngineStartup,
               children: [
-                SettingsSwitchTile(
-                  spot: Spots.autoStart,
-                  value: settings.autoStartLocal,
-                  onChanged: (v) => unawaited(ref.read(settingsProvider.notifier).setAutoStartLocal(v)),
-                ),
+                const _AutoStartSwitch(),
                 if (guest) const SafeModeAutoSwitch(icon: null),
                 // iOS has no rescue profile of its own (SafeModeSettingsTiles is Android's and HarmonyOS's).
                 if (guest || ref.watch(operatingSystemProvider) == 'ohos')
@@ -239,6 +235,36 @@ class EngineScreen extends ConsumerWidget {
       ],
     );
   }
+}
+
+class _AutoStartSwitch extends ConsumerStatefulWidget {
+  const _AutoStartSwitch();
+
+  @override
+  ConsumerState<_AutoStartSwitch> createState() => _AutoStartSwitchState();
+}
+
+class _AutoStartSwitchState extends ConsumerState<_AutoStartSwitch> {
+  bool _saving = false;
+
+  Future<void> _change(bool value) async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      await ref.read(settingsProvider.notifier).setAutoStartLocal(value);
+    } catch (_) {
+      if (mounted) showBriefNotice(context, context.l10n.commonSaveFailedRetry);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => SettingsSwitchTile(
+    spot: Spots.autoStart,
+    value: ref.watch(settingsProvider.select((s) => s.autoStartLocal)),
+    onChanged: _saving ? null : _change,
+  );
 }
 
 /// 「启动 · 停止 · 重启」: three equal-width capsules. Starting is the one
