@@ -55,15 +55,19 @@ class DraftStore extends Notifier<DraftState> {
       final raw = prefs.getString(preferenceKey);
       if (raw != null) {
         for (final MapEntry(:key, :value) in (jsonDecode(raw) as Map).entries) {
+          // One bad record must not drop every later conversation on the next flush.
+          if (value is! Map || value['t'] is! String || value['at'] is! int) continue;
           // A picture pasted as its bytes (#1684) is no one's draft, and put
           // back in the composer it costs the launch: keep what was typed.
           var text = value['t'] as String;
           if (looksLikeBytes(text)) text = typedBeforeBytes(text);
           if (text.isEmpty) continue;
-          restored[key as String] = ChatDraft(
-            text: text,
-            updatedAt: DateTime.fromMillisecondsSinceEpoch(value['at'] as int),
-          );
+          try {
+            final at = DateTime.fromMillisecondsSinceEpoch(value['at'] as int);
+            restored[key as String] = ChatDraft(text: text, updatedAt: at);
+          } on RangeError {
+            continue;
+          }
         }
       }
     } catch (_) {
