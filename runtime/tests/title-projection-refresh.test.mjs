@@ -29,6 +29,44 @@ test('an external atomic checkpoint replacement refreshes an already loaded titl
   assert.equal(observe.mock.callCount(), 0);
 });
 
+test('a delayed create checkpoint cannot replace a newer title', { timeout: 10000 }, async t => {
+  const f = await fixture(t), writer = await f.open(), reader = await f.open();
+  const seam = writer.ctx.sessionPersistence.dshGoDeletion;
+  const cacheWrite = seam.cacheWrite.bind(seam);
+  const waiting = gate(), resume = gate();
+  let first;
+  t.mock.method(seam, 'cacheWrite', (id, operation) => {
+    if (first || id !== f.id) return cacheWrite(id, operation);
+    // A detached create checkpoint can lose the race for the mutation lock.
+    first = resume.promise.then(() => cacheWrite(id, operation));
+    waiting.release();
+    return first;
+  });
+  try {
+    const { agent } = await writer.create();
+    await waiting.promise;
+    await writer.title(agent.session, 'newer title');
+    assert.equal(titleOf((await reader.list.list())[0]), 'newer title');
+  } finally {
+    resume.release();
+    await first;
+  }
+  assert.equal(titleOf((await reader.list.list())[0]), 'newer title');
+});
+
+test('a failed checkpoint does not block later writes or retain ordering state', async t => {
+  const f = await fixture(t), writer = await f.open(), reader = await f.open();
+  const cache = writer.ctx.sessionProjectionCache;
+  const startup = t.mock.method(cache, 'flushSoft');
+  const { agent } = await writer.create();
+  await startup.mock.calls[0].result;
+  t.mock.method(cache, 'dshGoPut', async () => { throw new Error('checkpoint failed'); }, { times: 1 });
+  await assert.rejects(writer.title(agent.session, 'failed'), /checkpoint failed/);
+  await writer.title(agent.session, 'retry');
+  assert.equal(titleOf((await reader.list.list())[0]), 'retry');
+  assert.equal(cache.dshGoWrites.size, 0);
+});
+
 test('missing or malformed cache uses read-only log observations and revision reuse', async t => {
   const f = await fixture(t), writer = await f.open();
   const { agent } = await writer.create();
