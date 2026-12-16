@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:dsh_app/runtime/runtime_bridge.dart';
 import 'package:dsh_app/runtime/runtime_state.dart';
 import 'package:dsh_app/state/settings_state.dart';
 import 'package:dsh_app/ui/engine/engine_screen.dart';
 import 'package:dsh_app/ui/engine/log_view.dart';
+import 'package:dsh_app/ui/settings/settings_widgets.dart';
 import 'package:dsh_app/ui/shell/page_frame.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -24,8 +27,21 @@ class _Logs extends LocalRuntimeLogsController {
   void show(String line) => state = [line];
 }
 
+class _SavingSettings extends FakeSettings {
+  _SavingSettings() : super(const AppSettings(loaded: true, autoStartLocal: false));
+
+  final first = Completer<void>();
+  int calls = 0;
+
+  @override
+  Future<void> setAutoStartLocal(bool value) async {
+    if (++calls == 1) await first.future;
+    await super.setAutoStartLocal(value);
+  }
+}
+
 void main() {
-  Future<_Runtime> pump(WidgetTester tester, RuntimePhase phase, {_Logs? logs}) async {
+  Future<_Runtime> pump(WidgetTester tester, RuntimePhase phase, {_Logs? logs, FakeSettings? settings}) async {
     final runtime = _Runtime(LocalRuntimeState(loaded: true, status: RuntimeStatus(phase: phase)));
     usePhoneSurface(tester);
     await tester.pumpWidget(
@@ -36,13 +52,39 @@ void main() {
           localRuntimeProvider.overrideWith(() => runtime),
           if (logs != null) localRuntimeLogsProvider.overrideWith(() => logs),
           runtimeBridgeProvider.overrideWithValue(FakeBridge()),
-          settingsProvider.overrideWith(() => FakeSettings(const AppSettings(loaded: true))),
+          settingsProvider.overrideWith(() => settings ?? FakeSettings(const AppSettings(loaded: true))),
         ],
       ),
     );
     await tester.pump();
     return runtime;
   }
+
+  testWidgets('auto-start blocks repeat taps, reports failure and allows retry', (tester) async {
+    final settings = _SavingSettings();
+    await pump(tester, RuntimePhase.running, settings: settings);
+    final label = find.text('打开 App 时自动启动');
+    final tile = find.ancestor(of: label, matching: find.byType(SettingsSwitchTile));
+    SettingsSwitchTile current() => tester.widget<SettingsSwitchTile>(tile);
+    await tester.ensureVisible(label);
+    await tester.pumpAndSettle();
+    expect(current().value, isFalse);
+    await tester.tap(label);
+    await tester.pump();
+    expect(current().onChanged, isNull);
+    await tester.tap(label);
+    expect(settings.calls, 1);
+    settings.first.completeError(StateError('failed'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.takeException(), isNull);
+    expect(find.text('没能保存，请重试'), findsOneWidget);
+    expect(current().value, isFalse);
+    await tester.tap(label);
+    await tester.pumpAndSettle();
+    expect(current().value, isTrue);
+    expect(settings.calls, 2);
+  });
 
   testWidgets('log batches update the terminal without rebuilding the engine page', (tester) async {
     final logs = _Logs();

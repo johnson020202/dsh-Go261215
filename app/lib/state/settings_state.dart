@@ -344,12 +344,39 @@ class SettingsController extends Notifier<AppSettings> {
     await prefs.setBool(_chatSuggestionsKey, value);
   }
 
-  Future<void> setAutoStartLocal(bool value) async {
+  Future<void> _autoStartWrites = Future<void>.value();
+
+  Future<void> setAutoStartLocal(bool value) {
+    final result = _autoStartWrites.then((_) => _saveAutoStart(value));
+    // A failed save must reach its caller without blocking subsequent choices.
+    _autoStartWrites = result.then<void>((_) {}, onError: (Object _) {});
+    return result;
+  }
+
+  Future<void> _saveAutoStart(bool value) async {
     await _loaded;
     if (!ref.mounted) return;
-    state = state.copyWith(autoStartLocal: value, autoStartLocalExplicit: true);
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_autoStartKey, value);
+    final previous = prefs.getBool(_autoStartKey);
+    try {
+      if (!await prefs.setBool(_autoStartKey, value)) {
+        throw StateError('auto_start_local_store_failed');
+      }
+    } catch (_) {
+      // Legacy setters change the cache before platform I/O. A full reload
+      // would discard unrelated pending writes. Absence means use device defaults.
+      try {
+        if (previous == null) {
+          await prefs.remove(_autoStartKey);
+        } else if (previous != value) {
+          await prefs.setBool(_autoStartKey, previous);
+        }
+      } catch (_) {
+        // The cache is restored synchronously. Preserve the original save error.
+      }
+      rethrow;
+    }
+    if (ref.mounted) state = state.copyWith(autoStartLocal: value, autoStartLocalExplicit: true);
   }
 }
 
