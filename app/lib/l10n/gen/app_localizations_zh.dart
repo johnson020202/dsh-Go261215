@@ -6505,6 +6505,24 @@ class L10nZh extends L10n {
   String get chatOneQuestion => '有个问题想问你';
 
   @override
+  String get chatPlanReviewHeader => '计划评审';
+
+  @override
+  String get chatPlanReviewQuestion => '批准此计划并退出计划模式吗？';
+
+  @override
+  String get chatPlanReviewApprove => '同意执行';
+
+  @override
+  String get chatPlanReviewApproveDescription => '退出计划模式，从下一步开始执行计划。';
+
+  @override
+  String get chatPlanReviewKeep => '继续规划';
+
+  @override
+  String get chatPlanReviewKeepDescription => '留在计划模式，将反馈发给模型。';
+
+  @override
   String get chatMultipleChoices => '可多选';
 
   @override
