@@ -37,6 +37,56 @@ class _ReentrantDescription {
 }
 
 void main() {
+  test('AOT line-only frames survive evidence readback without exposing raw stack text', () async {
+    final channel = _EvidenceChannel();
+    final log = AppErrorLog(diagnostics: channel);
+    final stack = StackTrace.fromString(
+      [
+        '#0 PRIVATE_METHOD (package:dsh_app/sample.dart:17)',
+        '#1 debug (package:flutter/src/widgets/framework.dart:42:3)',
+        '#2 ignored (file:///home/PRIVATE_USER/main.dart:21)',
+        '#3 ignored (package:other/PRIVATE_FILE.dart:1)',
+        '#4 ignored (package:dsh_app/sample.dart:12345678)',
+        '#5 ignored (package:dsh_app/sample.dart:8:)',
+        '#6 ignored (package:dsh_app/sample.dart:9?PRIVATE_QUERY)',
+        for (var i = 1; i <= 5; i++) '#7 next (package:dsh_app/next.dart:$i)',
+      ].join('\n'),
+    );
+    log.record(AppErrorSource.flutter, StateError('PRIVATE_BODY'), stack);
+    await Future<void>.value();
+    final row = channel.records.single;
+    expect(
+      row['stack'],
+      [
+        'package:dsh_app/sample.dart:17:0',
+        'package:flutter/src/widgets/framework.dart:42:3',
+        for (var i = 1; i <= 4; i++) 'package:dsh_app/next.dart:$i:0',
+      ].join('\n'),
+    );
+    expect(jsonEncode(row), isNot(contains('PRIVATE_')));
+    final saved = {'at': 1, ...row};
+    expect(
+      diagnosticEvidenceFacts({
+        'appErrors': [saved],
+      })['appErrors'],
+      [saved],
+    );
+    expect(log.snapshot().single.stack, contains('sample.dart:17)'));
+  });
+
+  test('a null check persists the public TypeError category even without a stack', () async {
+    final channel = _EvidenceChannel();
+    final log = AppErrorLog(diagnostics: channel);
+    Object requireValue(Object? value) => value!;
+    try {
+      requireValue(null);
+    } on TypeError catch (error) {
+      log.record(AppErrorSource.flutter, error, StackTrace.empty);
+    }
+    await Future<void>.value();
+    expect(channel.records.single, {'source': 'flutter', 'errorType': 'TypeError', 'stack': ''});
+  });
+
   test('persistent evidence contains category and source locations, never exception text', () async {
     final channel = _EvidenceChannel();
     final log = AppErrorLog(diagnostics: channel);
