@@ -222,6 +222,41 @@ class LayerPackaging(unittest.TestCase):
                           for p in out.glob('*.tar.gz')}
                 self.assertEqual(actual, expected)
 
+    def test_npm_launchers_survive_missing_host_execute_bits(self):
+        pnpm = self.pnpm.parent
+        dsh = self.root / 'dsh'
+        launchers = [
+            *(self.pnpm / name for name in ('pnpm.mjs', 'pnpx.mjs', 'pnpm.cjs', 'pnpx.cjs')),
+            pnpm / 'dist/node_modules/.bin/semver',
+            pnpm / 'dist/node-gyp-bin/node-gyp',
+            pnpm / 'dist/node_modules/node-gyp/gyp/gyp',
+            dsh / 'node_modules/.bin/example',
+            dsh / 'node_modules/example/cli.js',
+        ]
+        for path in launchers:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b'#!/bin/sh\nexit 0\n')
+            path.chmod(0o644)
+        link = dsh / 'node_modules/.bin/linked'
+        link.symlink_to('../example/cli.js')
+        for path in (link.with_name('example.cmd'), link.with_name('example.ps1'),
+                     self.dsh, self.pnpm / 'data.js', self.bridge):
+            path.write_bytes(b'#!/bin/sh\n' if path != self.dsh else b'not a launcher')
+            path.chmod(0o644)
+        out, _ = self.build('modes')
+        engine = members(out / 'engine-arm64-v8a.tar.gz')
+        for path in launchers:
+            dest = ('usr/local/lib/node_modules/pnpm/' + path.relative_to(pnpm).as_posix()
+                    if pnpm in path.parents else 'opt/dsh/' + path.relative_to(dsh).as_posix())
+            self.assertEqual(engine[dest][1], 0o755, dest)
+            self.assertEqual(engine[dest][3], path.read_bytes())
+            self.assertEqual(path.stat().st_mode & 0o777, 0o644)
+        self.assertEqual(engine['opt/dsh/node_modules/.bin/linked'][2], '../example/cli.js')
+        for dest in ('opt/dsh/node_modules/.bin/example.cmd', 'opt/dsh/node_modules/.bin/example.ps1',
+                     'opt/dsh/node_modules/example/index.js', 'usr/local/lib/node_modules/pnpm/bin/data.js',
+                     'opt/dsh-go/dsh-go-bridge/lib/index.js'):
+            self.assertEqual(engine[dest][1], 0o644, dest)
+
     def test_layers_reconstruct_legacy_tree_and_manifest_contract(self):
         old_dir, old_report = self.build('legacy', layered=False)
         out, report = self.build('layers')

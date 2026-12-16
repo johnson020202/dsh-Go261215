@@ -1638,12 +1638,32 @@ def cmd_assemble(args):
                                 with_bridge=bool(args.bridge)).items():
         entries[p] = e
 
+    # npm trees staged on a non-POSIX volume can lose their execute bits.
+    # Resolve .bin links inside the archive only; never chmod the host tree.
+    launchers = {("pnpm", "usr/local/lib/node_modules/pnpm/" + rel) for rel in (
+        "bin/pnpm.mjs", "bin/pnpx.mjs", "bin/pnpm.cjs", "bin/pnpx.cjs",
+        "dist/node-gyp-bin/node-gyp", "dist/node_modules/node-gyp/gyp/gyp",
+    )}
+    for path, entry in entries.items():
+        if entry.origin not in ("dsh", "pnpm") or path.lower().endswith((".cmd", ".bat", ".ps1")):
+            continue
+        parent = posixpath.dirname(path)
+        if parent.endswith("/node_modules/.bin"):
+            target = posixpath.normpath(posixpath.join(parent, entry.link)) if entry.kind == "symlink" else path
+            launchers.add((entry.origin, target))
+
     # 5. ELF audit + arch/libc pruning; Termux-style fixes for node-pty helpers
     for p in sorted(entries):
         e = entries[p]
         if e.kind != "file":
             continue
-        head = e.data[:4] if e.data is not None else open(e.path, "rb").read(4)
+        if e.data is None:
+            with open(e.path, "rb") as source:
+                head = source.read(4)
+        else:
+            head = e.data[:4]
+        if head.startswith(b"#!") and (e.origin, p) in launchers:
+            e.mode = 0o755
         if head != b"\x7fELF":
             continue
         data = e.read()
