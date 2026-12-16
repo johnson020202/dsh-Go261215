@@ -31,6 +31,7 @@ import 'package:dsh_app/state/balance_state.dart';
 import 'package:dsh_app/state/chat_state.dart';
 import 'package:dsh_app/state/commands_state.dart';
 import 'package:dsh_app/state/connection_state.dart';
+import 'package:dsh_app/state/draft_store.dart';
 import 'package:dsh_app/state/features_state.dart' show agentPresetsProvider, permissionStateProvider;
 import 'package:dsh_app/state/models_state.dart';
 import 'package:dsh_app/state/sessions_state.dart';
@@ -1083,6 +1084,36 @@ Future<void> _dump(WidgetTester tester, GlobalKey shot, String name) async {
 BuildContext _chatContext(WidgetTester tester) => tester.element(find.byType(AgentChatScreen));
 
 void main() {
+  testWidgets('suggestions protect a draft in agent chat', (tester) async {
+    usePhoneView(tester);
+    mockClipboard(tester);
+    await tester.pumpWidget(_app(GlobalKey(), Brightness.light, _overrides(), _agentChat));
+    await _settle(tester);
+    final container = ProviderScope.containerOf(_chatContext(tester));
+    final field = find.byType(TextField);
+    final empty = tester.widget<ChatEmptyState>(find.byType(ChatEmptyState));
+    final suggestion = empty.suggestions.first;
+    final card = find.text(suggestion.label);
+    expect(card.hitTestable(), findsOneWidget);
+
+    const draft = '草稿ABC🌊\n请保留';
+    await tester.enterText(field, draft);
+    final controller = tester.widget<TextField>(field).controller!;
+    final before = controller.value;
+    // A tap already dispatched before the next frame must not replace new input.
+    empty.onSuggestion(suggestion);
+    expect(controller.value, before);
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(card, findsNothing);
+    expect(container.read(draftStoreProvider).drafts.values.single.text, draft);
+    await tester.enterText(field, '');
+    await pumpFrames(tester, 8);
+    await tester.tap(card.hitTestable());
+    await tester.pump();
+    expect(controller.text, suggestion.prompt);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   group('agent gallery', skip: _outDir == null ? 'set DSH_AGENT_GALLERY_OUT=<folder> to render the PNGs' : false, () {
     setUpAll(() async {
       await loadTestFonts();
