@@ -96,6 +96,22 @@ void main() {
     expect(linkedPaths('[document](C:/work/report.docx#L2)', cwd: cwd), ['C:/work/report.docx']);
   });
 
+  test('only a drive-qualified cwd disambiguates a leading slash before a drive', () {
+    const win = r'D:\work\demo folder';
+    const file = 'D:/work/demo folder/第 1 页.png';
+    final source = imageSourceOf('</$file>') as WorkspaceImageSource;
+    expect(workspacePathNeedsCwd(source.path), isTrue);
+    expect(workspaceImagePath(source.path, cwd: win), file);
+    expect(workspaceImagePath(source.path, baseDir: 'D:/work'), file);
+    expect(workspaceImagePath(source.path, cwd: cwd), '/$file');
+    expect(workspaceImagePath(source.path), '/$file');
+    expect(workspaceImagePath('/d:/a.png', cwd: win), 'd:/a.png');
+    expect(workspaceImagePath('/D:relative.png', cwd: win), '/D:relative.png');
+    expect(workspacePathNeedsCwd('/root/a.png'), isFalse);
+    expect(linkedPaths('![a](</$file>) ![b](<$file>)', cwd: win), [file]);
+    expect(MarkdownBody.workspaceLinkPath('/D:/work/a%20b.png', baseDir: win), 'D:/work/a b.png');
+  });
+
   test('workspace images use the same local URI rules', () {
     for (final MapEntry(key: target, value: expected) in cases.entries) {
       final source = imageSourceOf(target);

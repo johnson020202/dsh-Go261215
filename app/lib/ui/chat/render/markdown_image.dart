@@ -105,7 +105,7 @@ ImageSource imageSourceOf(String url) {
 /// resolves it against the session's own.
 String workspaceImagePath(String path, {String? baseDir, String? cwd, bool local = false}) {
   final base = baseDir ?? cwd ?? (local ? localWorkspaceDir : null);
-  return resolveSessionPath(path, cwd: base);
+  return resolveArtifactPath(path, cwd: base);
 }
 
 /// The file name to show for [url] (`test-image.jpg`), never a whole
@@ -519,7 +519,7 @@ class _MarkdownImageState extends ConsumerState<MarkdownImage> {
     final path = workspaceImagePath(
       source.path,
       baseDir: baseDir,
-      cwd: baseDir == null && !source.path.startsWith('/') ? _cwdOf(sessionId) : null,
+      cwd: baseDir == null && workspacePathNeedsCwd(source.path) ? _cwdOf(sessionId) : null,
       local: local,
     );
     final turn = scope?.turn;
