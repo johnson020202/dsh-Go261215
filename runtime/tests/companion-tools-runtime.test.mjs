@@ -2,6 +2,7 @@
 // shell and local subprocess service. The Agent and recall coordinator are
 // controlled peers; these checks do not certify a full AgentLoop/model route.
 import assert from 'node:assert/strict';
+import { assertPrivateTestRun } from './fixtures/companion-run-privacy.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -143,7 +144,7 @@ integration('0.3 real bash exits publish trusted facts only after actual Session
     assert.deepEqual([record.metadata.passed, record.metadata.failed, record.metadata.skipped], [null, null, null]);
     const projected = projectRunResult(record, capability.generation);
     assert.equal(projected.payload.runId, record.source.callId);
-    assert(!JSON.stringify(projected).match(/PRIVATE_|command|stdout|stderr|cwd|pass\.test/));
+    assertPrivateTestRun(projected);
     assert(Buffer.byteLength(JSON.stringify(projected)) <= 1024);
   }
 });

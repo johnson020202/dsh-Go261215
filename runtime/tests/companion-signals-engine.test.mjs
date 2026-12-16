@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { assertPrivateTestRun } from './fixtures/companion-run-privacy.mjs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createSignalsFixture } from './fixtures/companion-signals-engine.mjs';
@@ -33,7 +34,7 @@ integration('real bash tests publish trusted exit outcomes only after actual res
     assert.equal(wire.payload.runId, wire.source.callId);
     assert.equal(wire.id.length, 43);
     assert.equal(projectRunResult(record, capability.generation).id, wire.id);
-    assert(!JSON.stringify(wire).match(/PRIVATE_|command|stdout|stderr|cwd|node --test|success\.test/));
+    assertPrivateTestRun(wire);
     assert(Buffer.byteLength(JSON.stringify(wire)) <= 1024);
   }
 });
