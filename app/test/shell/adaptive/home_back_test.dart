@@ -6,6 +6,7 @@
 
 import 'package:dsh_app/state/adaptive_layout_state.dart';
 import 'package:dsh_app/state/drawer_view_state.dart';
+import 'package:dsh_app/ui/shell/drawer/drawer_filter_bar.dart';
 import 'package:dsh_app/ui/shell/home_shell.dart';
 import 'package:dsh_app/ui/shell/sessions_drawer.dart';
 import 'package:flutter/material.dart';
@@ -42,6 +43,7 @@ void main() {
 
     _container(tester).read(drawerSelectionProvider.notifier).start('s2');
     await pumpFrames(tester, 2);
+    expect(_container(tester).read(drawerSelectionProvider), {'s2'});
     await _back(tester);
     expect(_container(tester).read(drawerSelectionProvider), isNull);
     expect(find.byType(SessionsDrawer), findsOneWidget);
@@ -59,11 +61,37 @@ void main() {
     await pumpFrames(tester, 6);
     expect(find.byType(SessionsDrawer), findsOneWidget);
 
-    _container(tester).read(drawerSelectionProvider.notifier).start('s2');
+    await tester.longPress(find.text('给设置页加深色模式'));
+    await pumpFrames(tester, 6);
+    await tester.tap(find.text('多选'));
+    await pumpFrames(tester, 6);
+    expect(_container(tester).read(drawerSelectionProvider), {'s2'});
+    await tester.tap(find.text('解释 proot 的 link2symlink'));
     await pumpFrames(tester, 2);
+    expect(_container(tester).read(drawerSelectionProvider), {'s2', 's3'});
     await _back(tester);
     expect(_container(tester).read(drawerSelectionProvider), isNull);
     expect(find.byType(SessionsDrawer), findsOneWidget);
     expect(find.byType(HomeShell), findsOneWidget);
+  });
+
+  testWidgets('sidebar menu: selection lasts until the list is hidden', (tester) async {
+    useWindow(tester, const Size(1280, 800));
+    mockClipboard(tester);
+    await tester.pumpWidget(homeApp(prefs: const LayoutPrefs(loaded: true, panelOpen: false)));
+    await pumpFrames(tester, 6);
+    await tester.tap(find.byType(DrawerViewButton));
+    await pumpFrames(tester, 6);
+    await tester.tap(find.text('多选'));
+    await pumpFrames(tester, 6);
+    expect(_container(tester).read(drawerSelectionProvider), isEmpty);
+    await tester.tap(find.text('给设置页加深色模式'));
+    await pumpFrames(tester, 2);
+    expect(_container(tester).read(drawerSelectionProvider), {'s2'});
+
+    await _container(tester).read(layoutPrefsProvider.notifier).setSidebarOpen(false);
+    await pumpFrames(tester, 6);
+    expect(find.byType(SessionsDrawer), findsNothing);
+    expect(_container(tester).read(drawerSelectionProvider), isNull);
   });
 }

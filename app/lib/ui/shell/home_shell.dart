@@ -349,21 +349,32 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
       child: PhoneStopWatcher(
         child: ListenableBuilder(
           listenable: openSignals,
-          builder: (context, child) => PopScope(
-            canPop: !_drawerOpen.value && !_quickPanelOpen.value && !(selecting && sidebar),
-            onPopInvokedWithResult: (didPop, _) {
-              if (didPop) return;
-              final selection = ref.read(drawerSelectionProvider.notifier);
-              if (_quickPanelOpen.value) {
-                _closeQuickPanel();
-              } else if (selection.active) {
-                selection.end();
-              } else {
-                _closeDrawer();
-              }
-            },
-            child: child!,
-          ),
+          builder: (context, child) {
+            // The hidden overlay and the persistent sidebar share one selection.
+            // Only the shell knows when both lists have gone away.
+            if (selecting && !sidebar && !_drawerOpen.value) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted && _layout.left != LeftPane.sidebar && !_drawerOpen.value) {
+                  ref.read(drawerSelectionProvider.notifier).end();
+                }
+              });
+            }
+            return PopScope(
+              canPop: !_drawerOpen.value && !_quickPanelOpen.value && !(selecting && sidebar),
+              onPopInvokedWithResult: (didPop, _) {
+                if (didPop) return;
+                final selection = ref.read(drawerSelectionProvider.notifier);
+                if (_quickPanelOpen.value) {
+                  _closeQuickPanel();
+                } else if (selection.active) {
+                  selection.end();
+                } else {
+                  _closeDrawer();
+                }
+              },
+              child: child!,
+            );
+          },
           child: AnnotatedRegion<SystemUiOverlayStyle>(
             value: dshSystemOverlay(Theme.of(context).brightness),
             // 首页 / 对话 and the drawer: the custom wallpaper when one is in use.
