@@ -410,16 +410,21 @@ def select_dsh_patches(pins, directory, target):
     return names, sorted(order)
 
 
+def patch_input_sha256(path):
+    with open(path, "rb") as source:
+        return stream_digest(source)[0]
+
+
 def dsh_patch_inputs(pins, directory, names, target, version):
     inputs = {"schema": 1, "target": target, "dshVersion": version, "patches": []}
     for name in names:
         inputs["patches"].append({"name": name,
-            "sha256": hashlib.sha256(open(os.path.join(directory, name), "rb").read()).hexdigest(),
+            "sha256": patch_input_sha256(os.path.join(directory, name)),
             "pins": pins["patches"][name][version]})
     if any(name in names for name in ("dsh-session-persistence-jsonl.diff",
                                       "companion/dsh-session-persistence-jsonl.diff")):
         source = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "session-deletion", "core.mjs")
-        inputs["companionSha256"] = hashlib.sha256(open(source, "rb").read()).hexdigest()
+        inputs["companionSha256"] = patch_input_sha256(source)
     encoded = json.dumps(inputs, sort_keys=True, separators=(",", ":")).encode()
     return inputs, hashlib.sha256(encoded).hexdigest()
 
@@ -432,15 +437,22 @@ def cmd_patch_dsh(args):
     hard-linked tree is never modified in place. --record applies the hunks strictly and writes the
     observed hashes for this DSH version (use after reviewing the upstream file and the patch)."""
     pins_path = os.path.join(args.patches, "pins.json")
-    pins = json.load(open(pins_path)) if os.path.isfile(pins_path) else {}
+    pins = {}
+    if os.path.isfile(pins_path):
+        with open(pins_path) as source:
+            pins = json.load(source)
     names, all_names = select_dsh_patches(pins, args.patches, args.target)
     print("DSH patch target: %s; selected %d of %d declared patches" % (args.target, len(names), len(all_names)))
     created = set()
-    parsed = {name: parse_unified_diff(open(os.path.join(args.patches, name), encoding="utf-8", newline="").read(), created) for name in names}
+    parsed = {}
+    for name in names:
+        with open(os.path.join(args.patches, name), encoding="utf-8", newline="") as source:
+            parsed[name] = parse_unified_diff(source.read(), created)
 
     def read_input(rel):
         try:
-            return open(os.path.join(args.prefix, rel), "rb").read()
+            with open(os.path.join(args.prefix, rel), "rb") as source:
+                return source.read()
         except FileNotFoundError:
             if rel not in created:
                 raise
@@ -490,7 +502,7 @@ def cmd_patch_dsh(args):
             if rel not in selected_paths:
                 excluded_original.setdefault(rel, pin["before"])
     for rel, expected in excluded_original.items():
-        actual = hashlib.sha256(open(os.path.join(args.prefix, rel), "rb").read()).hexdigest()
+        actual = patch_input_sha256(os.path.join(args.prefix, rel))
         if actual != expected:
             sys.exit("target %s excludes changes to %s, but its sha256 %s is not the vetted original %s; use a fresh prefix" %
                      (args.target, rel, actual, expected))
