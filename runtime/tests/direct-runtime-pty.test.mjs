@@ -1,4 +1,6 @@
 import test from 'node:test';
+import { createRequire } from 'node:module';
+import { existsSync, readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -56,4 +58,43 @@ for (const direct of [false, true]) test(`native PTY preserves argv and cwd with
   await collect;
   assert.equal(result.exitCode, 0);
   assert.equal(output.replaceAll('\r\n', '\n'), `cwd=${cwd}\narg=${literal}\nvalue=kept\n`);
+});
+
+// Force the scope branch even on hosts without user-systemd. Stop at the native
+// PTY boundary, after the real bootstrap request has been written.
+test('Direct plans the PTY target, not the Linux scope runner', async (t) => {
+  const previous = globalThis[key];
+  t.after(() => {
+    if (previous === undefined) delete globalThis[key];
+    else globalThis[key] = previous;
+  });
+  const rootfs = join(tmpdir(), 'direct-scope-rootfs');
+  const bin = join(rootfs, 'direct/bin');
+  const paths = createPaths(rootfs);
+  globalThis[key] = { ...paths, ...createCommands({ rootfs, bin, node: process.execPath, hostShell: '/bin/sh' }, paths) };
+  const require = createRequire(join(prefix, 'node_modules/@deepseek-ai/dsh-subprocess-local/lib/index.js'));
+  const stop = new Error('stop before native launch');
+  let requestPath;
+  t.mock.method(require('node-pty'), 'spawn', (file, args, options) => {
+    assert.equal(file, 'systemd-run');
+    assert.equal(options.cwd, process.cwd());
+    assert.deepEqual(args.slice(-3), [join(bin, 'guest'), join(rootfs, 'usr/bin/fixture'), 'literal /work']);
+    requestPath = options.env.DSH_SUBPROCESS_RUNNER;
+    const request = JSON.parse(readFileSync(requestPath, 'utf8'));
+    assert.equal(request.cwd, join(rootfs, 'work'));
+    assert.equal(request.env.PWD, request.cwd);
+    assert.equal(request.env.TERM, 'xterm');
+    assert.equal(request.env.DSH_GO_GUEST_PATH, '/usr/bin:/bin');
+    throw stop;
+  });
+  const runtime = {
+    terminalInspector: {}, internals: { platform: 'linux' },
+    selectContainmentMode: () => 'linux-scope', linuxScopeDecision: { literalArgv: [] },
+  };
+  await assert.rejects(LocalSubprocessRuntime.prototype.spawnTerminal.call(runtime, {
+    argv: ['/usr/bin/fixture', 'literal /work'], cwd: '/work',
+    env: { PATH: '/usr/bin:/bin' }, cols: 80, rows: 24, terminalType: 'xterm',
+  }), (error) => error === stop);
+  assert.ok(requestPath);
+  assert.equal(existsSync(requestPath), false);
 });

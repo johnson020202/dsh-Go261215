@@ -109,13 +109,36 @@
  		if (command.length === 0) throw new Error("subprocess-local: executable must be non-empty");
  		signal?.throwIfAborted();
  		const environment = childEnv(env);
-@@ -1667,7 +1668,8 @@
- 				options.cwd = scope.cwd;
- 				options.env = scope.env;
- 			}
+@@ -1658,16 +1659,23 @@
+ 		let scope;
+ 		let terminal;
+ 		try {
+-			scope = linuxScope === void 0 ? void 0 : prepareLinuxTerminalScope(launch, {
+-				...activity?.env ?? env,
+-				PWD: spec.cwd,
+-				TERM: spec.terminalType
++			// Plan the target once. The native scope runner owns its own cwd and environment.
++			const direct = globalThis[Symbol.for("dsh.go.direct")]?.command(file, [...launch.argv.slice(1)], options);
++			const target = direct === void 0 ? launch : {
++				...launch,
++				argv: [direct.file, ...direct.args],
++				cwd: direct.options.cwd
++			};
++			const targetOptions = direct?.options ?? options;
++			scope = linuxScope === void 0 ? void 0 : prepareLinuxTerminalScope(target, {
++				...targetOptions.env,
++				PWD: target.cwd
+ 			}, linuxScope.literalArgv);
+-			if (scope !== void 0) {
+-				options.cwd = scope.cwd;
+-				options.env = scope.env;
+-			}
 -			terminal = loadNodePty().spawn(scope?.command ?? file, scope?.args ?? [...launch.argv.slice(1)], options);
-+			const direct = globalThis[Symbol.for("dsh.go.direct")]?.command(scope?.command ?? file, scope?.args ?? [...launch.argv.slice(1)], options);
-+			terminal = loadNodePty().spawn(direct?.file ?? scope?.command ?? file, direct?.args ?? scope?.args ?? [...launch.argv.slice(1)], direct?.options ?? options);
++			terminal = loadNodePty().spawn(scope?.command ?? target.argv[0], scope?.args ?? target.argv.slice(1), scope === void 0 ? targetOptions : {
++				...options,
++				cwd: scope.cwd,
++				env: scope.env
++			});
  		} catch (error) {
  			scope?.cleanup();
  			activity?.dispose();
