@@ -680,6 +680,14 @@
         }
       }
     },
+    "dsh-host-authentication-token.diff": {
+      "0.3.0-rc.2": {
+        "node_modules/@deepseek-ai/dsh-host-authentication-token/lib/index.js": {
+          "after": "a123e51befe76cdc579da7c84e0f85286e83c352f8bf6d7f627e4f5ef743ba7c",
+          "before": "f70255ffe4c006212f6c09f55612dab95043639f13189e1b00ba713479b9b7aa"
+        }
+      }
+    },
     "dsh-host-webserver.diff": {
       "0.3.0-rc.2": {
         "node_modules/@deepseek-ai/dsh-host-webserver/lib/index.js": {
@@ -1644,6 +1652,7 @@
       "pi-ai.diff",
       "dsh-agent-preset.diff",
       "dsh-host-webserver.diff",
+      "dsh-host-authentication-token.diff",
       "dsh-client-hmr.diff",
       "dsh-client-modules.diff",
       "schemastery.diff",
@@ -1765,6 +1774,7 @@
       "pi-ai.diff",
       "dsh-agent-preset.diff",
       "dsh-host-webserver.diff",
+      "dsh-host-authentication-token.diff",
       "dsh-client-hmr.diff",
       "dsh-client-modules.diff",
       "schemastery.diff",

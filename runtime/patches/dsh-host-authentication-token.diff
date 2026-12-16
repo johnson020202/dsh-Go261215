@@ -1,0 +1,49 @@
+# Share one close listener per carrier: rc.2 adds one per login on keep-alive sockets; test: runtime/tests/token-login-carriers.test.mjs.
+--- a/node_modules/@deepseek-ai/dsh-host-authentication-token/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-host-authentication-token/lib/index.js
+@@ -647,4 +647,5 @@
+ 	closeTimeoutMs;
+ 	logins = /* @__PURE__ */ new Map();
++	carrierGroups = new WeakMap();
+ 	owned = /* @__PURE__ */ new WeakMap();
+ 	/**
+@@ -796,5 +797,11 @@
+ 		peer.signal.addEventListener("abort", () => {
+ 			clearTimeout(login.expiry);
+-			for (const [socket, close] of login.carriers) socket.off("close", close);
++			for (const [socket, group] of login.carriers) {
++				group.logins.delete(login);
++				if (!group.logins.size) {
++					this.carrierGroups.delete(socket);
++					socket.off("close", group.close);
++				}
++			}
+ 			login.carriers.clear();
+ 			login.requests.clear();
+@@ -811,10 +818,20 @@
+ 		clearTimeout(login.expiry);
+ 		delete login.expiry;
+-		const close = () => {
+-			login.carriers.delete(socket);
+-			this.release(login);
+-		};
+-		login.carriers.set(socket, close);
+-		socket.once("close", close);
++		let group = this.carrierGroups.get(socket);
++		if (!group) {
++			const logins = new Set();
++			const close = () => {
++				this.carrierGroups.delete(socket);
++				for (const entry of logins) {
++					entry.carriers.delete(socket);
++					this.release(entry);
++				}
++			};
++			group = { logins, close };
++			this.carrierGroups.set(socket, group);
++			socket.once("close", close);
++		}
++		group.logins.add(login);
++		login.carriers.set(socket, group);
+ 	}
+ 	holdRequest(login, signal) {
