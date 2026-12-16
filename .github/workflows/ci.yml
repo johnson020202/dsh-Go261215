@@ -537,6 +537,8 @@ jobs:
             echo "DSH_TOOLS_DIR=$prefix/node_modules/@deepseek-ai/dsh-tools"
             echo "DSH_FS_LOCAL_ORIGINAL_JS=$prefix/fs-local-original.js"
           } >> "$GITHUB_ENV"
+      - name: Verify deletion events against a restarted Host
+        run: node runtime/tests/session-deletion-events-live.mjs
       - name: Unit tests
         run: |
           node --test --test-reporter=spec --test-reporter=junit \

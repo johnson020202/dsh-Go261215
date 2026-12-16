@@ -12,6 +12,9 @@ export function sessionDeletionUnavailable(req) {
   } catch {}
 }
 
+// Routes can be recreated while the same storage is still serving connected clients.
+const deferredByDeletion = new WeakMap();
+
 export function createSessionDeletion(ctx, { readBody, send }) {
   const seam = async () => {
     const persistence = ctx.get("sessionPersistence");
@@ -31,20 +34,28 @@ export function createSessionDeletion(ctx, { readBody, send }) {
   // The seam walks the chat's whole subagent tree and calls these once per session.
   // Public idle includes maintenance: validate the owned lifecycle too, before
   // disposing any member. Log admission is checked again with the whole tree leased.
-  const hooks = (services) => ({
+  const hooks = (services, cold, deferred) => ({
     validate: async (sessionId, options) => {
       await services.lifecycle.dshGoValidateForDeletion(sessionId, options);
       const activity = await ctx.waterfall("workspace/session-activity", { sessionId }, () => Promise.resolve([]));
       if (activity.length) throw Object.assign(new Error("Session has active work."), { code: "session-active" });
     },
     dispose: async (sessionId, { cascade = false } = {}) => {
+      // A live agent already triggers api-session/removed via session/disposed.
+      const live = ctx.get("agents")?.get(sessionId);
       await services.lifecycle.dshGoDisposeForDeletion(sessionId, { cascade });
+      if (!live) cold.add(sessionId);
     },
     inspectTasks: (sessionId) => services.schedule.dshGoInspectDeletion(sessionId),
     cleanup: async (sessionId) => {
       await services.cache.dshGoForget(sessionId);
       await services.query.dshGoForget(sessionId);
       await services.workspace.dshGoForget(sessionId);
+      if (cold.has(sessionId) || deferred.has(sessionId)) {
+        ctx.emit("api-session/removed", sessionId);
+        cold.delete(sessionId);
+        deferred.delete(sessionId);
+      }
     },
   });
   return {
@@ -84,7 +95,17 @@ export function createSessionDeletion(ctx, { readBody, send }) {
         return true;
       }
       try {
-        await services.persistence.dshGoDeletion.delete(id, hooks(services));
+        const deletion = services.persistence.dshGoDeletion;
+        let deferred = deferredByDeletion.get(deletion);
+        if (!deferred) deferredByDeletion.set(deletion, deferred = new Set());
+        const cold = new Set();
+        try {
+          await deletion.delete(id, hooks(services, cold, deferred));
+        } finally {
+          // Only committed nodes still awaiting cleanup need a retry: the seam
+          // skips their disposal, including untouched siblings after a failure.
+          for (const node of cold) if (deletion.deleted(node)) deferred.add(node);
+        }
         send(res, 200, { deleted: true, sessionId: id });
       } catch (error) {
         const code = Object.hasOwn(STATUS, error?.code) ? error.code
