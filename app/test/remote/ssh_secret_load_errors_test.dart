@@ -96,9 +96,7 @@ class _Rig {
     await tester.pumpAndSettle();
   }
 
-  Finder get key => find.byWidgetPredicate(
-    (widget) => widget is TextField && widget.decoration?.hintText?.startsWith('-----BEGIN') == true,
-  );
+  Finder get key => find.byKey(const ValueKey('ssh-private-key'));
   Finder get passphrase => find.byWidgetPredicate((widget) => widget is TextField && widget.obscureText);
   String text(WidgetTester tester, Finder field) => tester.widget<TextField>(field).controller!.text;
 
@@ -139,7 +137,7 @@ void main() {
     await tester.pumpAndSettle();
     rig.secrets.failedKey = null;
     await rig.open(tester);
-    expect(rig.text(tester, rig.key), _privateKey);
+    expect(rig.text(tester, rig.key), isEmpty);
     expect(rig.text(tester, rig.passphrase), _passphrase);
     await rig.rename(tester, _host.name, 'Renamed host');
     await rig.save(tester);
@@ -180,6 +178,20 @@ void main() {
     });
   }
 
+  testWidgets('a replacement is saved without showing the old key', (tester) async {
+    final rig = _Rig();
+    rig.secrets.gate.complete();
+    await rig.mount(tester);
+    await rig.open(tester);
+    expect(rig.text(tester, rig.key), isEmpty);
+    await tester.ensureVisible(rig.key);
+    await tester.pumpAndSettle();
+    await tester.enterText(rig.key, 'synthetic-replacement');
+    await rig.save(tester);
+    expect(rig.returned.single?.id, _host.id);
+    expect(rig.secrets.values[SshSecrets.privateKeyKey(_host.id)], 'synthetic-replacement');
+  });
+
   for (final clear in [false, true]) {
     testWidgets('an optional passphrase can be ${clear ? 'explicitly cleared' : 'absent'} after a complete read', (
       tester,
@@ -189,7 +201,7 @@ void main() {
       rig.secrets.gate.complete();
       await rig.mount(tester);
       await rig.open(tester);
-      expect(rig.text(tester, rig.key), _privateKey);
+      expect(rig.text(tester, rig.key), isEmpty);
       expect(rig.text(tester, rig.passphrase), clear ? _passphrase : '');
       await rig.rename(tester, _host.name, 'Renamed host');
       if (clear) {

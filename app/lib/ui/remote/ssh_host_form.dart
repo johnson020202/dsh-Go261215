@@ -51,7 +51,10 @@ class _SshHostFormPageState extends ConsumerState<SshHostFormPage> with FieldPas
   late final _command = TextEditingController(text: widget.existing?.launchCommand ?? defaultDshLaunchCommand);
   late final _cwd = TextEditingController(text: widget.existing?.workingDirectory ?? '');
   final _password = TextEditingController();
+  // The editor holds replacements only. Never put the saved key in editable text or the dirty baseline.
   final _privateKey = TextEditingController();
+  String _storedPrivateKey = '';
+  String get _effectivePrivateKey => _privateKey.text.isEmpty ? _storedPrivateKey : _privateKey.text;
   final _passphrase = TextEditingController();
   final _attachToken = TextEditingController();
   late final _remotePort = TextEditingController(text: '${widget.existing?.remotePort ?? 3080}');
@@ -139,7 +142,7 @@ class _SshHostFormPageState extends ConsumerState<SshHostFormPage> with FieldPas
 
   Future<void> _loadSecrets() async {
     final clean = jsonDecode(_clean) as Map<String, dynamic>;
-    final controllers = [_password, _privateKey, _passphrase, _attachToken];
+    final controllers = [_password, _passphrase, _attachToken];
     final initial = {for (final controller in controllers) controller: controller.text};
     final edited = <TextEditingController>{};
     void trackEdits() {
@@ -168,7 +171,7 @@ class _SshHostFormPageState extends ConsumerState<SshHostFormPage> with FieldPas
       // Text edits (including paste and an explicit clear) win over a late
       // storage read. Selection-only changes still allow the initial load.
       if (!edited.contains(_password)) _password.text = secrets.password ?? '';
-      if (!edited.contains(_privateKey)) _privateKey.text = secrets.privateKey ?? '';
+      _storedPrivateKey = secrets.privateKey ?? '';
       if (!edited.contains(_passphrase)) _passphrase.text = secrets.passphrase ?? '';
       if (!edited.contains(_attachToken)) _attachToken.text = secrets.attachToken ?? '';
       // Hydrate only the original secret values in the clean baseline. Other
@@ -176,7 +179,6 @@ class _SshHostFormPageState extends ConsumerState<SshHostFormPage> with FieldPas
       _clean = jsonEncode({
         ...clean,
         'password': secrets.password ?? '',
-        'privateKey': secrets.privateKey ?? '',
         'passphrase': secrets.passphrase ?? '',
         'attachToken': secrets.attachToken ?? '',
       });
@@ -217,7 +219,7 @@ class _SshHostFormPageState extends ConsumerState<SshHostFormPage> with FieldPas
       if (port == null || port <= 0 || port > 65535) _F.port: '1–65535',
       if (_auth == SshAuthMethod.password && _password.text.isEmpty)
         _F.password: context.l10n.remoteSshPasswordRequired,
-      if (_auth == SshAuthMethod.privateKey && _privateKey.text.trim().isEmpty)
+      if (_auth == SshAuthMethod.privateKey && _effectivePrivateKey.trim().isEmpty)
         _F.key: context.l10n.remoteSshKeyRequired,
       if (_dshMode == SshDshMode.attachOnly && (remotePort == null || remotePort < 1 || remotePort > 65535))
         _F.remotePort: '1–65535',
@@ -269,7 +271,7 @@ class _SshHostFormPageState extends ConsumerState<SshHostFormPage> with FieldPas
 
   SshSecrets get _secrets => SshSecrets(
     password: _password.text,
-    privateKey: _privateKey.text,
+    privateKey: _auth == SshAuthMethod.privateKey ? _effectivePrivateKey : null,
     passphrase: _passphrase.text,
     attachToken: _attachToken.text.trim(),
   );
@@ -620,6 +622,7 @@ class _SshHostFormPageState extends ConsumerState<SshHostFormPage> with FieldPas
                           ],
                         ),
                         child: TextField(
+                          key: const ValueKey('ssh-private-key'),
                           controller: _privateKey,
                           minLines: 3,
                           maxLines: 6,
@@ -630,7 +633,9 @@ class _SshHostFormPageState extends ConsumerState<SshHostFormPage> with FieldPas
                           onChanged: (_) => _edited(_F.key),
                           style: AppType.mono(size: 12, color: scheme.onSurface, height: 1.45),
                           decoration: InputDecoration(
-                            hintText: '-----BEGIN OPENSSH PRIVATE KEY-----\n…',
+                            hintText: _storedPrivateKey.isEmpty
+                                ? '-----BEGIN OPENSSH PRIVATE KEY-----\n…'
+                                : l10n.engineProviderKeepStoredKey,
                             hintStyle: AppType.mono(size: 12, color: colors.textTertiary, height: 1.45),
                             error: _errors[_F.key] == null ? null : const SizedBox.shrink(),
                           ),

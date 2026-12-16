@@ -69,9 +69,7 @@ class _Rig {
 
   Finder get password =>
       find.byWidgetPredicate((widget) => widget is TextField && widget.keyboardType == TextInputType.visiblePassword);
-  Finder get key => find.byWidgetPredicate(
-    (widget) => widget is TextField && widget.decoration?.hintText?.startsWith('-----BEGIN') == true,
-  );
+  Finder get key => find.byKey(const ValueKey('ssh-private-key'));
   Finder get passphrase => find.byWidgetPredicate((widget) => widget is TextField && widget.obscureText);
 
   String text(WidgetTester tester, Finder field) => tester.widget<TextField>(field).controller!.text;
@@ -139,7 +137,9 @@ void main() {
     final rig = _Rig();
     await rig.pump(tester, privateKey: true);
     await rig.loaded(tester);
-    expect(rig.text(tester, rig.key), 'stored-private-key');
+    expect(rig.text(tester, rig.key), isEmpty);
+    expect(tester.widget<TextField>(rig.key).decoration?.hintText, '已保存，留空则不修改');
+    expect(find.textContaining('stored-private-key', skipOffstage: false), findsNothing);
     expect(rig.text(tester, rig.passphrase), 'stored-passphrase');
     expect(rig.dirty(tester), isFalse);
   });
@@ -149,7 +149,7 @@ void main() {
     await rig.pump(tester, privateKey: true);
     tester.widget<TextField>(rig.key).controller!.selection = const TextSelection.collapsed(offset: 0);
     await rig.loaded(tester);
-    expect(rig.text(tester, rig.key), 'stored-private-key');
+    expect(rig.text(tester, rig.key), isEmpty);
     expect(rig.dirty(tester), isFalse);
   });
 
