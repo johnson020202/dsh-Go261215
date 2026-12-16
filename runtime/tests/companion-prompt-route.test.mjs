@@ -133,6 +133,31 @@ test('real HTTP phone prepare, explicit empty and retries never consult the old 
   assert.equal(f.state.recalls, 0);
 });
 
+test('phone v3 accepts social_visit only as the exact source of an our_story card', async t => {
+  const f = await fixture(t);
+  f.state.phoneHook = true;
+  f.agent.session.seq = 0;
+  const visit = { id: 'visit', kind: 'episode', layer: 'card', collection: 'our_story',
+    text: '一起看海', source: { kind: 'social_visit' } };
+  const block = item => JSON.stringify({ type: 'companion_memory', version: 3, scope: 'real', items: [item] });
+  const post = item => f.request({ method: 'POST', body: f.body({ phoneMemory: phoneMemory(block(item)) }) });
+  for (const change of [
+    { collection: 'about_you' }, { collection: 'recent' }, { layer: 'diary' },
+    { source: null }, { source: { kind: 'notice' } }, { source: { ...visit.source, event_id: 'private' } },
+  ]) {
+    const rejected = await post({ ...visit, ...change });
+    assert.equal(rejected.status, 400);
+    assert.equal(rejected.body.error.code, 'companion/invalid-request');
+  }
+  const accepted = await post(visit);
+  assert.equal(accepted.status, 200, JSON.stringify(accepted.body));
+  const message = { role: 'user', source: { kind: 'user', rpcId: 'r' }, content: [{ type: 'text', text: '你好' }] };
+  f.service.claim(f.agent, message, 1);
+  const outgoing = f.service.forRequest(f.agent, { sessionId: 's', messages: [message] });
+  assert.equal(outgoing.messages[0].content.at(-1).text, block(visit));
+  assert.equal(f.state.recalls, 0);
+});
+
 test('real HTTP phone boundary rejects incompatible input before model or host memory work', async t => {
   const f = await fixture(t), extra = { phoneMemory: phoneMemory(phoneBlock) };
   assert.equal((await f.request({ method: 'POST', auth: 'reader', body: f.body(extra) })).status, 403);
