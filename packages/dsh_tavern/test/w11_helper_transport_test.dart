@@ -196,6 +196,34 @@ void main() {
     },
   );
 
+  test('Helper appends chat/completions once to the path, not to the query or fragment', () async {
+    final h = await generationFixture();
+    final recorder = _Recorder();
+    h.model = TavernModelClient(clientFactory: () => _RecordingPeer(recorder));
+    await h.reopen();
+    final context = await h.bridge.openContext(const TavernScriptContextSpec(instanceId: 'helper-url'));
+    for (final url in [
+      'https://proxy.invalid/v1///?route=a%2Fb&tag=x&tag=y/',
+      'https://proxy.invalid/v1/chat/completions/',
+      'https://proxy.invalid/v1#local',
+    ]) {
+      final generation = await h.bridge.generateRaw(
+        context.id,
+        TavernHelperRawRequest.fromJson({
+          'user_input': 'Q',
+          'ordered_prompts': ['user_input'],
+          'custom_api': {'apiurl': url, 'source': 'openai'},
+        }),
+      );
+      await generation.result;
+    }
+    expect(recorder.requests.map((wire) => wire.url.toString()), [
+      'https://proxy.invalid/v1/chat/completions?route=a%2Fb&tag=x&tag=y/',
+      'https://proxy.invalid/v1/chat/completions',
+      'https://proxy.invalid/v1/chat/completions',
+    ]);
+  });
+
   test(
     'Helper DeepSeek explicit base keeps its path, forces reasoning, and converts tool/schema wire fields',
     () async {
