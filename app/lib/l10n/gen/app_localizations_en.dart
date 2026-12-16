@@ -6842,6 +6842,24 @@ class L10nEn extends L10n {
   String get chatOneQuestion => 'A question for you';
 
   @override
+  String get chatPlanReviewHeader => 'Plan review';
+
+  @override
+  String get chatPlanReviewQuestion => 'Approve this plan and leave plan mode?';
+
+  @override
+  String get chatPlanReviewApprove => 'Approve';
+
+  @override
+  String get chatPlanReviewApproveDescription => 'Leave plan mode; the plan is carried out from the next step.';
+
+  @override
+  String get chatPlanReviewKeep => 'Keep planning';
+
+  @override
+  String get chatPlanReviewKeepDescription => 'Stay in plan mode; feedback goes back to the model.';
+
+  @override
   String get chatMultipleChoices => 'Select any';
 
   @override

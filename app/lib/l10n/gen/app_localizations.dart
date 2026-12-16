@@ -11948,6 +11948,42 @@ abstract class L10n {
   /// **'有个问题想问你'**
   String get chatOneQuestion;
 
+  /// No description provided for @chatPlanReviewHeader.
+  ///
+  /// In zh, this message translates to:
+  /// **'计划评审'**
+  String get chatPlanReviewHeader;
+
+  /// No description provided for @chatPlanReviewQuestion.
+  ///
+  /// In zh, this message translates to:
+  /// **'批准此计划并退出计划模式吗？'**
+  String get chatPlanReviewQuestion;
+
+  /// No description provided for @chatPlanReviewApprove.
+  ///
+  /// In zh, this message translates to:
+  /// **'同意执行'**
+  String get chatPlanReviewApprove;
+
+  /// No description provided for @chatPlanReviewApproveDescription.
+  ///
+  /// In zh, this message translates to:
+  /// **'退出计划模式，从下一步开始执行计划。'**
+  String get chatPlanReviewApproveDescription;
+
+  /// No description provided for @chatPlanReviewKeep.
+  ///
+  /// In zh, this message translates to:
+  /// **'继续规划'**
+  String get chatPlanReviewKeep;
+
+  /// No description provided for @chatPlanReviewKeepDescription.
+  ///
+  /// In zh, this message translates to:
+  /// **'留在计划模式，将反馈发给模型。'**
+  String get chatPlanReviewKeepDescription;
+
   /// No description provided for @chatMultipleChoices.
   ///
   /// In zh, this message translates to:

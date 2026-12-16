@@ -182,7 +182,7 @@ class _QuestionCardState extends State<QuestionCard> {
               for (var i = 0; i < questions.length; i++) ...[
                 if (i > 0) const SizedBox(height: 24),
                 _QuestionBlock(
-                  question: questions[i],
+                  question: _displayQuestion(questions[i], l10n),
                   scheduleAuthorization: _isScheduleAuthorization(i),
                   index: questions.length > 1 ? i + 1 : null,
                   picked: _picked[i],
@@ -233,6 +233,38 @@ class _QuestionCardState extends State<QuestionCard> {
       ],
     );
   }
+}
+
+// Only translate the built-in plan prompt. _submit sends the original labels:
+// the engine checks the exact string 'Approve' before leaving plan mode.
+UserQuestion _displayQuestion(UserQuestion q, L10n l10n) {
+  if (q.intent?['kind'] != 'plan-review' || q.intent?['approve'] != 'Approve') return q;
+  return UserQuestion(
+    id: q.id,
+    intent: q.intent,
+    multiSelect: q.multiSelect,
+    detail: q.detail,
+    header: q.header == 'Plan review' ? l10n.chatPlanReviewHeader : q.header,
+    question: q.question == 'Approve this plan and leave plan mode?' ? l10n.chatPlanReviewQuestion : q.question,
+    options: [
+      for (final option in q.options)
+        switch (option.label) {
+          'Approve' => QuestionOption(
+            l10n.chatPlanReviewApprove,
+            option.description == 'Leave plan mode; the plan is carried out from the next step.'
+                ? l10n.chatPlanReviewApproveDescription
+                : option.description,
+          ),
+          'Keep planning' => QuestionOption(
+            l10n.chatPlanReviewKeep,
+            option.description == 'Stay in plan mode; feedback goes back to the model.'
+                ? l10n.chatPlanReviewKeepDescription
+                : option.description,
+          ),
+          _ => option,
+        },
+    ],
+  );
 }
 
 class _QuestionBlock extends StatelessWidget {
