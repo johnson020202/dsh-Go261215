@@ -1926,6 +1926,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     // A subagent conversation: 「‹ 上级对话」 takes the menu key's place, so
     // the 新对话 key would have nothing to mirror.
     final isChild = sessionId != null && ref.watch(subagentParentProvider(sessionId).select((p) => p != null));
+    final expandComposer = _composerOpens(context);
     // A dev server still running after the turn: said under the title, as DSH Web's header does.
     final liveJobs = sessionId == null
         ? 0
@@ -2464,7 +2465,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
                             ),
                           ),
                           keyboardInset: MediaQuery.viewInsetsOf(context).bottom,
-                          footer: _composerOpens(context) && !isChild
+                          expandOnFocus: expandComposer,
+                          footer: expandComposer && !isChild
                               ? ComposerModelPill(
                                   selection: sessionId == null ? pendingModel : chat?.model,
                                   onSelected: _modelTarget(),
