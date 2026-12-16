@@ -108,6 +108,39 @@ void main() {
       expect(find.descendant(of: header, matching: find.textContaining('1 个后台任务')), findsOneWidget);
     });
 
+    testWidgets('a continuable child opens on focus without exposing the model pill', (tester) async {
+      usePhoneView(tester);
+      mockClipboard(tester);
+      final harness = _harness(
+        extra: [
+          subagentParentProvider('s1').overrideWithValue(
+            const SubagentParent(
+              address: SubagentAddress(parentSessionId: 'p', childSessionId: 's1', mode: SubagentMode.continuable),
+              label: '子代理',
+              parentTitle: '上级',
+            ),
+          ),
+        ],
+      );
+      await tester.pumpWidget(testApp(const ChatScreen(), overrides: harness.overrides));
+      await pumpFrames(tester);
+      final field = find.byType(TextField);
+      final width = tester.getSize(field).width;
+      await tester.tap(field);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(field).width, greaterThan(width));
+      expect(tester.getRect(field).bottom, lessThanOrEqualTo(tester.getRect(find.byType(AttachButton)).top));
+      expect(find.byType(ComposerModelPill, skipOffstage: false), findsNothing);
+      final expanded = tester.getSize(field).width;
+      await tester.enterText(field, List.filled(20, '长草稿').join());
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      expect(tester.getSize(field).width, moreOrLessEquals(expanded));
+      tester.widget<TextField>(field).controller!.clear();
+      await tester.pumpAndSettle();
+      expect(tester.getSize(field).width, moreOrLessEquals(width));
+    });
+
     testWidgets('typing opens the composer: corners tighten, the model shows, then it folds', (tester) async {
       await screen(tester, const Size(390, 844));
       final row = find.byKey(const ValueKey('composer-model'));

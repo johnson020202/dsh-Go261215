@@ -46,6 +46,7 @@ class Composer extends StatefulWidget {
   const Composer({
     super.key,
     this.footer,
+    bool? expandOnFocus,
     this.fullscreen = false,
     this.onFullscreenChanged,
     this.keyboardInset = 0,
@@ -77,7 +78,8 @@ class Composer extends StatefulWidget {
     this.sendWhenEmpty = false,
     this.emptySendLabel,
     this.sendSound = true,
-  }) : assert(!fullscreen || onFullscreenChanged != null);
+  }) : expandOnFocus = expandOnFocus ?? (footer != null),
+       assert(!fullscreen || onFullscreenChanged != null);
 
   final TextEditingController controller;
   final FocusNode? focusNode;
@@ -170,10 +172,14 @@ class Composer extends StatefulWidget {
   /// Shown beside the keys while the field is being typed in: the capsule opens into a
   /// rounded rectangle, the text on a line of its own and the keys and this in a row
   /// below. It closes again when the keyboard goes, unless the draft takes more than
-  /// one line between the keys. Null: only such a draft opens it.
+  /// one line between the keys.
   final Widget? footer;
 
-  /// The keyboard's height, from a page that still knows it: how [footer] tells the
+  /// Open while typing even without a model picker (e.g. a child conversation).
+  /// Defaults to whether a footer is present. Wrapped drafts can still open either way.
+  final bool expandOnFocus;
+
+  /// The keyboard's height, from a page that still knows it: how the composer tells the
   /// keyboard going down from the field losing focus.
   final double keyboardInset;
 
@@ -247,8 +253,7 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
   /// is already queued, so we re-measure once the new text has actually rendered.
   bool _recheckAfterMeasure = false;
 
-  /// Being typed in, which opens a composer with a [Composer.footer] to show.
-  bool get _typing => widget.footer != null && (widget.focusNode?.hasFocus ?? false) && !_keyboardDown;
+  bool get _typing => widget.expandOnFocus && (widget.focusNode?.hasFocus ?? false) && !_keyboardDown;
 
   void _clearHiddenKeyboardFocus() {
     if (_keyboardDown && (widget.focusNode?.hasFocus ?? false)) {
@@ -458,7 +463,7 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
         editor?.bringIntoView(widget.controller.selection.extent);
       });
     }
-    if ((oldWidget.footer == null) != (widget.footer == null) || (oldWidget.fullscreen && !widget.fullscreen)) {
+    if (oldWidget.expandOnFocus != widget.expandOnFocus || (oldWidget.fullscreen && !widget.fullscreen)) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _syncOpen(canMeasure: true));
     } else if (oldWidget.maxLines != widget.maxLines && !_typing) {
       _scheduleMeasure();
