@@ -104,7 +104,7 @@ class _HelperRequestRuntime {
     }
     final current = record.config;
     final rawUrl = custom['apiurl'];
-    final url = rawUrl is String && rawUrl.isNotEmpty ? trimJsWhitespace(rawUrl).replaceAll(RegExp(r'/+$'), '') : null;
+    final url = rawUrl is String && rawUrl.isNotEmpty ? trimJsWhitespace(rawUrl) : null;
     final declared = custom['source'];
     source = declared is String && declared.isNotEmpty
         ? declared
@@ -139,7 +139,11 @@ class _HelperRequestRuntime {
           fieldPath: 'custom_api.apiurl',
         );
       }
-      endpoint = Uri.parse('$url/chat/completions');
+      // Explicit Helper proxies own their prefix, even for DeepSeek (no automatic /beta).
+      final path = parsed.path.replaceFirst(RegExp(r'/+$'), '');
+      endpoint = parsed.removeFragment().replace(
+        path: path.endsWith('/chat/completions') ? path : '$path/chat/completions',
+      );
     }
     final headers = url == null ? Map<String, String>.of(current.headers) : <String, String>{};
     if (source == 'custom') {
