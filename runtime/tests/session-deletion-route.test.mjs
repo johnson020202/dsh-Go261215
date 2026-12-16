@@ -16,12 +16,17 @@ const DEL = '/dsh-go/v1/sessions/delete';
 function harness({ active = [], maintenance = [], tasks = [], fail, scheduleOk = true, tree = false, seamVersion = 2, deletionSupported = true } = {}) {
   const calls = [];
   const lifecycleChecks = [];
+  const agents = new Map();
+  const tombstones = new Set();
+  const removed = [];
   const logs = [];
   const related = () => Object.assign(new Error('tasks'), { code: 'session-related' });
   const services = {
+    agents,
     sessionPersistence: {
       dshGoDeletion: {
         version: seamVersion, supported: deletionSupported,
+        deleted: id => tombstones.has(id),
         async delete(id, hooks) {
           calls.push(['delete', id]);
           if (fail) throw fail;
@@ -32,6 +37,7 @@ function harness({ active = [], maintenance = [], tasks = [], fail, scheduleOk =
           for (const node of nodes) await hooks.validate(node, { cascade: node !== id });
           for (const node of nodes.slice(1).reverse()) await hooks.dispose(node, { cascade: true });
           await hooks.dispose(id, { cascade: false });
+          for (const node of nodes) tombstones.add(node);
           for (const node of nodes.slice(1).reverse()) {
             if (await hooks.inspectTasks(node)) throw related();
             await hooks.cleanup(node);
@@ -50,6 +56,8 @@ function harness({ active = [], maintenance = [], tasks = [], fail, scheduleOk =
       async dshGoDisposeForDeletion(id, options) {
         if (maintenance.includes(id)) throw Object.assign(new Error('maintenance'), { code: 'session-active' });
         calls.push(['dispose', id, options?.cascade === true]);
+        // The API controller already broadcasts on session/disposed.
+        if (agents.delete(id)) ctx.emit('api-session/removed', id);
       },
     },
     sessionProjectionCache: { dshGoDeletionVersion: 1, async dshGoForget(id) { calls.push(['cache', id]); } },
@@ -63,16 +71,21 @@ function harness({ active = [], maintenance = [], tasks = [], fail, scheduleOk =
   };
   const ctx = {
     get: (name) => services[name],
+    emit(name, id) {
+      assert.equal(name, 'api-session/removed');
+      removed.push(id);
+    },
     waterfall: async (name, args, initial) => {
       calls.push(['activity', args.sessionId]);
       return active.includes(args.sessionId) ? ['turn'] : await initial();
     },
     logger: { warn: () => {} },
   };
-  const routes = createSessionDeletion(ctx, {
+  const build = () => createSessionDeletion(ctx, {
     readBody: async (req) => Buffer.from(await read(req)),
     send: (res, status, body) => logs.push([status, body]),
   });
+  let routes = build();
   const read = async (req) => {
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
@@ -89,8 +102,96 @@ function harness({ active = [], maintenance = [], tasks = [], fail, scheduleOk =
     };
     return routes.handle(req, {}, path).then((handled) => ({ handled, last: logs.at(-1) }));
   };
-  return { request, calls, logs, services, lifecycleChecks };
+  return { request, calls, logs, services, lifecycleChecks, removed, rebuild() { routes = build(); } };
 }
+
+test('cold members notify after cleanup without duplicating live disposal or tombstone retries', async () => {
+  const h = harness({ tree: ['hot', 'cold'] });
+  h.services.agents.set('hot', {});
+  const drop = () => h.request('POST', DEL, { body: '{"sessionId":"s1"}' });
+  const workspace = h.services.workspaceRegistry;
+  const forget = workspace.dshGoForget;
+  workspace.dshGoForget = async id => {
+    if (id !== 'hot') assert.equal(h.removed.includes(id), false);
+    await forget(id);
+  };
+  assert.equal((await drop()).last[0], 200);
+  assert.deepEqual(h.removed, ['hot', 'cold', 's1']);
+  workspace.dshGoForget = forget;
+  h.services.sessionPersistence.dshGoDeletion.delete = (id, hooks) => hooks.cleanup(id);
+  assert.equal((await drop()).last[0], 200);
+  assert.deepEqual(h.removed, ['hot', 'cold', 's1']);
+});
+
+test('a partial cascade retries only outstanding notifications across route recreation', async () => {
+  const h = harness({ tree: ['c1', 'c2'] });
+  const drop = () => h.request('POST', DEL, { body: '{"sessionId":"s1"}' });
+  const workspace = h.services.workspaceRegistry;
+  const forget = workspace.dshGoForget;
+  workspace.dshGoForget = async id => {
+    if (id === 'c1') throw new Error('cleanup failed');
+    await forget(id);
+  };
+  assert.equal((await drop()).last[0], 500);
+  assert.deepEqual(h.removed, ['c2']);
+  workspace.dshGoForget = forget;
+  // All markers predate cleanup, so the seam skips disposal on retry.
+  h.services.sessionPersistence.dshGoDeletion.delete = async (id, hooks) => {
+    for (const node of ['c2', 'c1', id]) await hooks.cleanup(node);
+  };
+  h.rebuild();
+  assert.equal((await drop()).last[0], 200);
+  assert.deepEqual(h.removed, ['c2', 'c1', 's1']);
+  assert.equal((await drop()).last[0], 200);
+  assert.deepEqual(h.removed, ['c2', 'c1', 's1']);
+});
+
+test('an outstanding removal belongs to its original persistence seam, not the session id alone', async () => {
+  const h = harness();
+  const drop = () => h.request('POST', DEL, { body: '{"sessionId":"s1"}' });
+  const workspace = h.services.workspaceRegistry;
+  const forget = workspace.dshGoForget;
+  workspace.dshGoForget = async () => { throw new Error('cleanup failed'); };
+  assert.equal((await drop()).last[0], 500);
+  assert.deepEqual(h.removed, []);
+  workspace.dshGoForget = forget;
+  const original = h.services.sessionPersistence;
+  const retry = (id, hooks) => hooks.cleanup(id);
+  original.dshGoDeletion.delete = retry;
+  h.services.sessionPersistence = { dshGoDeletion: { version: 2, deleted: () => true, delete: retry } };
+  assert.equal((await drop()).last[0], 200);
+  assert.deepEqual(h.removed, []);
+  h.services.sessionPersistence = original;
+  assert.equal((await drop()).last[0], 200);
+  assert.deepEqual(h.removed, ['s1']);
+});
+
+test('a failed commit cannot leave a pending removal for a later live session', async () => {
+  const h = harness();
+  const seam = h.services.sessionPersistence.dshGoDeletion;
+  const drop = () => h.request('POST', DEL, { body: '{"sessionId":"s1"}' });
+  const commit = seam.delete;
+  seam.delete = async (id, hooks) => {
+    await hooks.dispose(id);
+    throw Object.assign(new Error('lease lost'), { code: 'writer-held' });
+  };
+  assert.equal((await drop()).last[0], 409);
+  assert.deepEqual(h.removed, []);
+  seam.delete = commit;
+  h.services.agents.set('s1', {});
+  assert.equal((await drop()).last[0], 200);
+  assert.deepEqual(h.removed, ['s1']);
+});
+
+test('refusal and failed disposal do not publish removals', async () => {
+  for (const options of [{ active: ['s1'] }, { tasks: ['s1'] }, { fail: { code: 'writer-held' } }, {}]) {
+    const h = harness(options);
+    h.services.agentLoop.dshGoDisposeForDeletion = async () => { throw new Error('dispose failed'); };
+    const { last } = await h.request('POST', DEL, { body: '{"sessionId":"s1"}' });
+    assert.equal(last[0], Object.keys(options).length ? 409 : 500);
+    assert.deepEqual(h.removed, []);
+  }
+});
 
 test('unknown paths are not handled', async () => {
   const h = harness();
