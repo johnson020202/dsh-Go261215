@@ -187,9 +187,9 @@ class _VoiceDownload extends http.BaseClient {
 }
 
 /// Her lines, in whichever voice is chosen, in order. External sentences are
-/// fetched as soon as they are queued, so the next is ready while one plays; a
-/// sentence that can't be fetched or played is read in the phone's own voice
-/// when it has one. Events carry the loudness of fetched WAV audio for her mouth.
+/// fetched ahead of playback. A sentence that can't be fetched or played is
+/// read in the phone's own voice when it has one. Events carry the loudness of
+/// fetched WAV audio for her mouth.
 class CompanionSpeaker {
   CompanionSpeaker(
     this._voice,
@@ -222,6 +222,7 @@ class CompanionSpeaker {
   final _stops = StreamController<void>.broadcast(sync: true);
   bool _phoneReady = false;
   Future<void> _phoneLines = Future.value();
+  Future<void> _httpLines = Future.value();
   int _generation = 0;
   // The room and shared voice settings use the same native player and cache.
   static int _previews = 0;
@@ -288,7 +289,7 @@ class CompanionSpeaker {
       });
       return;
     }
-    _queue.add(_Line(id, text, _generation, _fetch(_settings, text)));
+    _queue.add(_Line(id, text, _generation, _prefetch(_settings, text)));
     unawaited(_pump());
   }
 
@@ -297,6 +298,7 @@ class CompanionSpeaker {
     _generation++;
     // A retired native admission can answer after the next generation has started.
     _phoneLines = Future.value();
+    _httpLines = Future.value();
     _queue.clear();
     for (final download in _downloads) {
       download.cancel();
@@ -345,6 +347,19 @@ class CompanionSpeaker {
       // play answers. A refusal or a later stop may send no terminal event.
       _finish(id);
     }
+  }
+
+  // Some HTTP services allow only one generation. Release the next request
+  // when the audio arrives, not when the phone finishes playing it.
+  Future<CompanionVoiceAudio?> _prefetch(CompanionVoiceSettings settings, String text) {
+    if (_ohos || settings.source == CompanionVoiceSource.deepseek) return _fetch(settings, text);
+    final generation = _generation;
+    final audio = _httpLines.then<CompanionVoiceAudio?>((_) {
+      if (generation != _generation) return null;
+      return _fetch(settings, text);
+    });
+    _httpLines = audio.then<void>((_) {}, onError: (Object _) {});
+    return audio;
   }
 
   Future<CompanionVoiceAudio?> _fetch(CompanionVoiceSettings settings, String text) async {

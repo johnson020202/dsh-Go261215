@@ -545,6 +545,87 @@ void main() {
       expect(levels.skip(2), everyElement(greaterThan(0.6)));
     });
 
+    for (final source in [CompanionVoiceSource.custom, CompanionVoiceSource.openai]) {
+      test('HTTP prefetch serializes generation but not playback ($source)', () async {
+        final release = Completer<void>();
+        final requests = <String>[], rejected = <String>[], fallbacks = <String>[];
+        var active = 0, peak = 0;
+        http.Client client() => MockClient((request) async {
+          final body = jsonDecode(request.body) as Map;
+          final text = (body['text'] ?? body['input']) as String;
+          requests.add(text);
+          final overlap = ++active > 1;
+          peak = max(peak, active);
+          await release.future;
+          active--;
+          if (overlap) {
+            rejected.add(text);
+            return http.Response('generation concurrency exceeded', 429);
+          }
+          return http.Response.bytes(_wav(quiet: 0, loud: 40), 200);
+        });
+
+        final speaker = CompanionSpeaker(CompanionVoice(), client, () async => folder);
+        addTearDown(() {
+          if (!release.isCompleted) release.complete();
+          speaker.dispose();
+        });
+        speaker.events.listen((event) {
+          if (event.type == CompanionVoiceEventType.fallback) fallbacks.add(event.id);
+        });
+        await speaker.ready(CompanionVoiceSettings(on: true, source: source, customUrl: 'https://tts.example/speech'));
+        speaker
+          ..speak('a', 'one')
+          ..speak('b', 'two')
+          ..speak('c', 'three');
+        await until(() => requests.isNotEmpty);
+        release.complete();
+
+        // All three requests must reach the service before the first playback ends.
+        final outputs = calls.where((c) => c.method == 'play' || c.method == 'speak');
+        await until(() => requests.length == 3 && outputs.isNotEmpty);
+        for (final id in ['a', 'b', 'c']) {
+          await until(() => (outputs.last.arguments as Map)['id'] == id);
+          await native('done', id);
+        }
+        await until(() => folder.listSync().isEmpty);
+        expect(requests, ['one', 'two', 'three']);
+        expect(peak, 1, reason: '429: $rejected; phone fallback: $fallbacks; outputs: ${outputs.map((c) => c.method)}');
+        expect(rejected, isEmpty);
+        expect(fallbacks, isEmpty);
+        expect(outputs.map((c) => c.method), ['play', 'play', 'play']);
+      });
+    }
+
+    test('HTTP prefetch drops queued lines on flush without waiting for the old response', () async {
+      final release = Completer<void>();
+      final requests = <String>[];
+      http.Client client() => MockClient((request) async {
+        final text = (jsonDecode(request.body) as Map)['input'] as String;
+        requests.add(text);
+        if (text == 'old') await release.future;
+        return http.Response.bytes(_wav(quiet: 0, loud: 40), 200);
+      });
+
+      final speaker = CompanionSpeaker(CompanionVoice(), client, () async => folder);
+      addTearDown(() {
+        if (!release.isCompleted) release.complete();
+        speaker.dispose();
+      });
+      speaker.settings = const CompanionVoiceSettings(on: true, source: CompanionVoiceSource.openai);
+      speaker
+        ..speak('a', 'old')
+        ..speak('b', 'queued');
+      await until(() => requests.isNotEmpty);
+      speaker.speak('c', 'fresh', flush: true);
+      await until(() => calls.any((c) => c.method == 'play'));
+      release.complete();
+      await native('done', 'c');
+      await until(() => folder.listSync().isEmpty);
+      expect(requests, ['old', 'fresh']);
+      expect(calls.where((c) => c.method == 'play').map((c) => (c.arguments as Map)['id']), ['c']);
+    });
+
     test('fetched sentences play in order, each after the one before; a failed one is read by the phone', () async {
       final client = MockClient((request) async {
         final text = (jsonDecode(request.body) as Map)['input'];
