@@ -2,6 +2,7 @@
 // The outer connection credential is a controlled transport boundary; this is
 // not a full Web Host, Android boot, OS sandbox, or real model invocation.
 import assert from 'node:assert/strict';
+import { assertPrivateTestRun } from './fixtures/companion-run-privacy.mjs';
 import { EventEmitter, once } from 'node:events';
 import { createServer, request } from 'node:http';
 import test from 'node:test';
@@ -114,7 +115,7 @@ integration('capability does not subscribe; explicit actual HTTP SSE publishes o
   assert.equal(frame.data.payload.result, 'failed'); assert.equal(frame.data.payload.exitCode, 1);
   assert.equal(frame.data.source.callId, executed.callId); assert.equal(frame.data.source.seq, f.records.at(-1).source.seq);
   assert(Buffer.byteLength(JSON.stringify(frame.data)) <= 1024);
-  assert(!stream.text.match(/PRIVATE_|stdout|stderr|cwd|failed\.test|node --test/));
+  assertPrivateTestRun(frame.data, stream.text);
   stream.close(); await stream.closed; await until(() => subscriptions.stopped === 1);
 });
 
