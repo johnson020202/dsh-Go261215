@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { assertPrivateTestRun } from './fixtures/companion-run-privacy.mjs';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { projectRunResult } from '../bridge/dsh-go-bridge/lib/companion/signals-schema.js';
@@ -16,6 +17,20 @@ test('private fact projection copies only the fixed metadata fields and has stab
   const next = record(); next.source.seq++;
   assert.notEqual(projectRunResult(next, generation).id, first.id);
   assert(Object.isFrozen(first.source)); assert(Object.isFrozen(first.payload));
+});
+
+test('privacy checks accept cwd in a verified digest but reject private fields and stream text', () => {
+  const input = record();
+  input.source.sessionId = 'c760-00000000-0000-4000-8000-000000000000';
+  input.metadata.runId = input.source.callId = '00000000-0000-4000-8000-000000000136';
+  const event = projectRunResult(input, generation);
+  assert.match(event.id, /cwd/);
+  const stream = `id: ${event.id}\nevent: companion/run-result\ndata: ${JSON.stringify(event)}\n\n`;
+  assertPrivateTestRun(event);
+  assertPrivateTestRun(event, stream);
+  assert.throws(() => assertPrivateTestRun({ ...event, id: 'cwd' }), assert.AssertionError);
+  assert.throws(() => assertPrivateTestRun({ ...event, cwd: '/tmp' }), assert.AssertionError);
+  assert.throws(() => assertPrivateTestRun(event, stream + 'PRIVATE_SENTINEL'), assert.AssertionError);
 });
 
 test('schema rejects expanded bodies, untrusted counts, invalid enums and contradictory exit outcomes', () => {
