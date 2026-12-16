@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/harness.dart';
+import 'support/sample_chat.dart' show assistant, user;
 import 'turn_settle_test.dart' show state;
 
 Future<Finder> _openQuestion(
@@ -89,6 +90,56 @@ void main() {
   setUpAll(loadTestFonts);
   for (final fluid in [false, true]) {
     final tier = fluid ? 'fluid' : 'standard';
+    testWidgets('$tier dsh-ui options keep the free text caret above the keyboard', (tester) async {
+      usePhoneView(tester);
+      mockClipboard(tester);
+      const reply = '''请选择方案。
+
+```dsh-ui
+{"type":"stack","title":"选一个方案","children":[
+ {"type":"options","id":"plan","freetext":true,"options":[{"label":"方案 A"},{"label":"方案 B"},{"label":"方案 C"}]}]}
+```''';
+      final harness = ChatHarness(
+        session: 's1',
+        states: {
+          's1': ChatState(
+            loading: false,
+            items: [user(1, List.filled(30, '请比较方案的时间和成本。').join('\n\n')), assistant(2, reply)],
+          ),
+        },
+      );
+      await tester.pumpWidget(
+        testApp(
+          AppMotionScope(fluid: fluid, child: const ChatScreen()),
+          overrides: harness.overrides,
+        ),
+      );
+      await pumpFrames(tester, 40);
+      // Scroll back just far enough to stop following the bottom, keeping the card in view.
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, 68));
+      await pumpFrames(tester, 30);
+      final field = find.byKey(const ValueKey('dsh-ui-freetext'));
+      expect(field.hitTestable(), findsOneWidget);
+      await tester.tap(find.text('方案 B'));
+      await tester.pump();
+      await tester.tap(field);
+      await pumpFrames(tester, 2);
+      for (final height in [80.0, 160.0, 240.0, 320.0]) {
+        await _keyboard(tester, height);
+        _expectVisibleCaret(tester, field);
+      }
+      await tester.enterText(field, '先算成本');
+      await pumpFrames(tester, 4);
+      _expectVisibleCaret(tester, field);
+      await _keyboard(tester, 0);
+      expect(tester.widget<TextField>(field).controller!.text, '先算成本');
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await pumpFrames(tester, 4);
+      final sent = harness.controllers['s1']!.sent.single;
+      expect(sent, contains('选择：方案 B'));
+      expect(sent, contains('其他：先算成本'));
+    });
+
     for (final multi in [false, true]) {
       for (final options in [3, 5]) {
         testWidgets('$tier $options-option question keeps custom caret visible, multi=$multi', (tester) async {
