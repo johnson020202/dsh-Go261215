@@ -150,12 +150,6 @@ class SessionsDrawer extends ConsumerWidget {
       final known = {for (final s in ref.read(sessionsProvider.notifier).allSessions) s.sessionId};
       if (known.isNotEmpty) unawaited(ref.read(drawerViewProvider.notifier).forgetMissing(known));
     });
-    // Hidden (closed by a tap, a swipe or back): multi-select ends with it.
-    if (selecting && !TickerMode.valuesOf(context).enabled) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (context.mounted) ref.read(drawerSelectionProvider.notifier).end();
-      });
-    }
     final quick = AppMotion.of(context, AppMotion.quick);
     // A phone on its side: the top of the drawer (brand, search, filters)
     // would leave room for two conversations, so it scrolls away with them.
