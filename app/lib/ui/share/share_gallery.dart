@@ -16,6 +16,7 @@ import 'package:gpt_markdown/custom_widgets/svg_image.dart' show isSvgUrl, memor
 
 import '../../l10n/l10n.dart';
 import '../../state/artifact_files.dart' show artifactFilesProvider;
+import '../../state/artifacts.dart' show workspacePathNeedsCwd;
 import '../../state/attachments.dart' show sessionImageProvider;
 import '../../state/chat_state.dart' show chatProvider;
 import '../../state/sessions_state.dart' show currentSessionProvider, sessionsProvider;
@@ -342,7 +343,7 @@ class _ShareImageCellState extends ConsumerState<_ShareImageCell> {
         if (sessionId == null) return _fail();
         final resolved = workspaceImagePath(
           path,
-          cwd: path.startsWith('/') ? null : _cwdOf(sessionId),
+          cwd: workspacePathNeedsCwd(path) ? _cwdOf(sessionId) : null,
           local: ref.read(artifactFilesProvider).isLocal,
         );
         final source = widget.image;

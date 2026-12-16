@@ -277,6 +277,16 @@ final _linkTarget = RegExp(r'\]\(\s*(?:<([^>\n]+)>|([^)\s]+))');
 final _scheme = RegExp(r'^[A-Za-z][A-Za-z0-9+.-]*:');
 final _drive = RegExp(r'^[A-Za-z]:[\\/]');
 
+final _prefixedDrive = RegExp(r'^/[A-Za-z]:[\\/]');
+
+/// A leading slash before a drive is ambiguous until the Host's cwd is known.
+bool workspacePathNeedsCwd(String path) => !path.startsWith('/') || _prefixedDrive.hasMatch(path);
+
+String resolveArtifactPath(String path, {String? cwd}) {
+  if (cwd != null && _drive.hasMatch(cwd) && _prefixedDrive.hasMatch(path)) return path.substring(1);
+  return resolveSessionPath(path, cwd: cwd);
+}
+
 /// A local Markdown destination, shared by artifact cards and inline links.
 /// Decode the URI path once; query strings and fragments are not filenames.
 String? resolveWorkspaceLink(String url, {String? baseDir}) {
@@ -310,7 +320,7 @@ String? resolveWorkspaceLink(String url, {String? baseDir}) {
   if (!path.startsWith('/') && baseDir != null && baseDir.isNotEmpty && !baseDir.startsWith('/')) {
     return '$baseDir/$path';
   }
-  return resolveSessionPath(path, cwd: baseDir);
+  return resolveArtifactPath(path, cwd: baseDir);
 }
 
 /// A Windows drive path as a Markdown destination (`C:/A/b.png`): no query or fragment (a
