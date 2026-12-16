@@ -14,6 +14,7 @@ export function apply(ctx) {
   };
   const attempts = new Map();
   const gates = new Map();
+  const failCleanup = new Set();
   const snapshot = (id) => {
     const writer = storage.tracker.writers.get(id);
     const agent = ctx.agents.get(id);
@@ -27,7 +28,10 @@ export function apply(ctx) {
     const writer = storage.tracker.writers.get(id);
     const agent = ctx.agents.get(id);
     try {
-      return await original.call(seam, id, {...hooks, dispose: async (sessionId, options) => {
+      return await original.call(seam, id, {...hooks, cleanup: async sessionId => {
+        if (failCleanup.delete(sessionId)) throw new Error('synthetic cleanup failure');
+        await hooks.cleanup(sessionId);
+      }, dispose: async (sessionId, options) => {
         // Gate the real disposal point: the fence is already held and no agent is torn down yet.
         if (gate) {
           gate.entered = true;
@@ -50,6 +54,7 @@ export function apply(ctx) {
       switch (u.pathname.split('/').at(-1)) {
         case 'snapshot': value = {current: snapshot(id), attempt: attempts.get(id)}; break;
         case 'flush': await storage.flush(); value = {flushed: true}; break;
+        case 'fail-cleanup': failCleanup.add(id); value = {armed: true}; break;
         case 'arm': {
           let release; const promise = new Promise((resolve) => { release = resolve; });
           gates.set(id, {promise, release, entered: false, fail: u.searchParams.has('fail')});
