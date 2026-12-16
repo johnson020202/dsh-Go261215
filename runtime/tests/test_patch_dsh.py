@@ -800,6 +800,42 @@ class PatchDsh(unittest.TestCase):
         self.assertIn("no pin for DSH 1.0.0", result.stdout)
         self.assertEqual(read(self.target), ORIGINAL)
 
+    def track_patch_inputs(self):
+        # Keep strong references so finalization cannot hide a missing close.
+        inputs = []
+
+        def tracked_open(*args, **kwargs):
+            source = open(*args, **kwargs)
+            if source.readable():
+                inputs.append(source)
+                self.addCleanup(source.close)
+            return source
+
+        patcher = mock.patch.object(rtbuild, "open", tracked_open, create=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return inputs
+
+    def test_patch_closes_inputs_including_excluded_files_and_fingerprints(self):
+        _, android, excluded, _ = self.target_fixture(same_file=False)
+        args = SimpleNamespace(prefix=self.prefix, patches=self.patches, target="android",
+                               dsh_version="1.0.0", record=False, out=None,
+                               target_report=os.path.join(self.tmp.name, "target.json"))
+        inputs = self.track_patch_inputs()
+        rtbuild.cmd_patch_dsh(args)
+        self.assertEqual(read(self.target), android)
+        self.assertIn(os.path.join(self.prefix, excluded), [f.name for f in inputs])
+        self.assertEqual([f.name for f in inputs if not f.closed], [])
+
+    def test_patch_closes_malformed_pins_on_error(self):
+        path = os.path.join(self.patches, "pins.json")
+        Path(path).write_text("{", encoding="utf-8")
+        inputs = self.track_patch_inputs()
+        with self.assertRaises(json.JSONDecodeError):
+            rtbuild.cmd_patch_dsh(SimpleNamespace(patches=self.patches))
+        self.assertIn(path, [f.name for f in inputs])
+        self.assertEqual([f.name for f in inputs if not f.closed], [])
+
     def test_android_input_fingerprint_excludes_unselected_patch_bytes(self):
         self.target_fixture()
         report = os.path.join(self.tmp.name, "fingerprint.json")
