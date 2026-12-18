@@ -569,7 +569,7 @@ class ProviderActions {
       final bare = uri != null && (uri.path.isEmpty || uri.path == '/');
       final notFound = RegExp(r'answered 404').hasMatch(error.message);
       if (api == ProviderApi.anthropicMessages || !bare || !notFound) rethrow;
-      final withV1 = '$baseUrl/v1';
+      final withV1 = baseUrl.endsWith('/') ? '${baseUrl}v1' : '$baseUrl/v1';
       try {
         return (models: await ask(withV1), baseUrl: withV1);
       } catch (_) {

@@ -763,6 +763,28 @@ void main() {
       }
     }
 
+    testWidgets('404 on a stored root with a slash retries and saves a single /v1', (tester) async {
+      const profile = ProviderProfile(
+        route: 'custom-stored',
+        api: 'openai-responses',
+        baseUrl: 'https://gw.example.com/',
+        models: [ProviderModelSpec(id: 'model')],
+      );
+      const completed = 'https://gw.example.com/v1';
+      final backend = FakeProviderBackend(profiles: const [profile])
+        ..discoverFor = (url) => url == completed ? discovered : listingRefused(url!, 404);
+      await _open(tester, backend, existing: CustomProvider.fromProfile(profile));
+      await tester.tap(find.text('获取模型'));
+      await settle(tester);
+      expect(backend.calls.where((c) => c.$1 == 'discover').map((c) => c.$2['baseURL']), [profile.baseUrl, completed]);
+      await tester.tap(find.byTooltip('关闭'));
+      await settle(tester);
+      expect(tester.widget<TextField>(_field('Base URL')).controller!.text, completed);
+      await tester.tap(find.text('保存'));
+      await settle(tester);
+      expect(backend.profiles.single.baseUrl, completed);
+    });
+
     testWidgets('a protocol-only edit reinterprets the address for that protocol', (tester) async {
       const profile = ProviderProfile(
         route: 'custom-stored',
